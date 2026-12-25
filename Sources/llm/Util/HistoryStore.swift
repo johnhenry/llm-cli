@@ -40,7 +40,12 @@ actor HistoryStore {
             if let loaded = try? decoder.decode(ConversationHistory.self, from: data) {
                 self.history = loaded
             } else {
+                // Unreadable: keep a copy, because the next save replaces the file
                 self.history = ConversationHistory()
+                let backup = historyPath.appendingPathExtension("unreadable")
+                try? FileManager.default.removeItem(at: backup)
+                try? FileManager.default.moveItem(at: historyPath, to: backup)
+                print("Warning: Could not read the saved history; moved it to \(backup.path)", to: &stderrStream)
             }
         } else {
             self.history = ConversationHistory()
@@ -71,7 +76,7 @@ actor HistoryStore {
             encoder.outputFormatting = .prettyPrinted
             encoder.dateEncodingStrategy = .iso8601
             let data = try encoder.encode(history)
-            try data.write(to: historyPath)
+            try data.write(to: historyPath, options: .atomic)
         } catch {
             print("Warning: Failed to save history: \(error)", to: &stderrStream)
         }
