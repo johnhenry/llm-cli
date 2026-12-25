@@ -26,14 +26,12 @@ actor HistoryStore {
     private let historyPath: URL
     private var history: ConversationHistory
 
-    private init() {
+    init(directory: URL = FileManager.default.homeDirectoryForCurrentUser
+        .appendingPathComponent(".local/share/llm")) {
         // Create history directory if it doesn't exist
-        let homeDir = FileManager.default.homeDirectoryForCurrentUser
-        let historyDir = homeDir.appendingPathComponent(".local/share/llm")
+        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
 
-        try? FileManager.default.createDirectory(at: historyDir, withIntermediateDirectories: true)
-
-        self.historyPath = historyDir.appendingPathComponent("history.json")
+        self.historyPath = directory.appendingPathComponent("history.json")
 
         // Load existing history or create new
         if let data = try? Data(contentsOf: historyPath) {

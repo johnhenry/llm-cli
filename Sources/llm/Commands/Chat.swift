@@ -35,53 +35,88 @@ struct ChatCommand {
         output.printMessage("💬 Chat mode started. Type 'exit' or 'quit' to end, 'clear' to reset history.\n")
 
         do {
-            let llm = try LLM(size: modelSize)
+            let size = modelSize
+            try await converse(
+                history: .shared,
+                output: output,
+                makeModel: { try LLM(size: size) },
+                readInput: { readLine() }
+            )
+        } catch {
+            output.printError(error)
+        }
+    }
 
-            while true {
-                // Read user input
-                print("You: ", terminator: "")
-                guard let userInput = readLine(), !userInput.isEmpty else {
-                    continue
+    /// Runs the chat loop until the user exits or input ends.
+    ///
+    /// The model session keeps its own transcript, so saved history is only
+    /// sent with the first message of a session; resending it every turn would
+    /// store the whole conversation in the context window again each time.
+    static func converse(
+        history: HistoryStore,
+        output: OutputHandler,
+        makeModel: () throws -> any TextGenerator,
+        readInput: () -> String?
+    ) async throws {
+        var llm = try makeModel()
+        var isFirstMessage = true
+
+        while true {
+            print("You: ", terminator: "")
+            guard let userInput = readInput() else {
+                // End of input (Ctrl-D or a closed pipe)
+                print()
+                break
+            }
+
+            // Check for special commands
+            let trimmed = userInput.trimmingCharacters(in: .whitespaces).lowercased()
+            if trimmed.isEmpty {
+                continue
+            }
+
+            if trimmed == "exit" || trimmed == "quit" {
+                output.printMessage("\n👋 Goodbye!")
+                break
+            }
+
+            if trimmed == "clear" {
+                await history.clear()
+                // A new session, because the old one still remembers everything
+                llm = try makeModel()
+                isFirstMessage = true
+                output.printMessage("💬 Conversation history cleared\n")
+                continue
+            }
+
+            var prompt = userInput
+            if isFirstMessage {
+                let context = await history.getContext()
+                if !context.isEmpty {
+                    prompt = context + "\n[user]: " + userInput
                 }
+            }
 
-                // Check for special commands
-                let trimmed = userInput.trimmingCharacters(in: .whitespaces).lowercased()
-                if trimmed == "exit" || trimmed == "quit" {
-                    output.printMessage("\n👋 Goodbye!")
-                    break
-                }
+            print("Assistant: ", terminator: "")
+            var responseText = ""
 
-                if trimmed == "clear" {
-                    await HistoryStore.shared.clear()
-                    output.printMessage("💬 Conversation history cleared\n")
-                    continue
-                }
-
-                // Add user message to history
-                await HistoryStore.shared.addMessage(role: "user", content: userInput)
-
-                // Build prompt with context
-                let context = await HistoryStore.shared.getContext()
-
-                // Generate response
-                print("Assistant: ", terminator: "")
-                var responseText = ""
-
-                for try await token in llm.streamText(from: context) {
+            do {
+                for try await token in llm.streamText(from: prompt) {
                     print(token, terminator: "")
                     fflush(stdout)
                     responseText += token
                 }
-                print() // Newline
-
-                // Add assistant response to history
-                await HistoryStore.shared.addMessage(role: "assistant", content: responseText.trimmingCharacters(in: .whitespaces))
-
-                print() // Extra newline for spacing
+            } catch {
+                // Keep the chat open so the user can rephrase or type 'clear'
+                print()
+                output.printError(error)
+                continue
             }
+            print("\n")
+            isFirstMessage = false
 
-        } catch {
-            output.printError(error)
+            await history.addMessage(role: "user", content: userInput)
+            await history.addMessage(role: "assistant", content: responseText.trimmingCharacters(in: .whitespaces))
         }
     }
 

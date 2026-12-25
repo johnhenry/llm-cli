@@ -39,7 +39,12 @@ enum LLMError: Error, LocalizedError {
     }
 }
 
-final class LLM: @unchecked Sendable {
+/// Anything that can answer a prompt. `LLM` is the real one; tests use fakes.
+protocol TextGenerator: Sendable {
+    func streamText(from prompt: String) -> AsyncThrowingStream<String, Error>
+}
+
+final class LLM: TextGenerator, @unchecked Sendable {
     let size: ModelSize
     private let session: LanguageModelSession
     private let customTools: [any Tool]
