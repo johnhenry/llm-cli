@@ -200,6 +200,18 @@ curl https://example.com/article.txt | llm generate "Summarize this:"
 echo "Hello world" | llm generate --json
 ```
 
+**In a loop**, give `llm` its own input. Otherwise the first call reads the rest of the
+file that the loop is reading, and the loop stops after one line:
+
+```bash
+while read -r line; do
+  llm generate "$line" < /dev/null
+done < prompts.txt
+```
+
+The same goes for a script whose own stdin is a pipe that stays open: add `< /dev/null`
+to calls that already have a prompt.
+
 ### Multiline Input
 
 Use triple quotes for multiline prompts:
