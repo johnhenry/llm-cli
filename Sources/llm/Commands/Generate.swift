@@ -69,8 +69,7 @@ struct GenerateCommand {
 
         // Piped text is the prompt, or follows the prompt if there is one:
         // cat article.txt | llm generate "Summarize this:"
-        // isatty returns 0 if stdin is piped (not a terminal)
-        if options.file == nil, isatty(FileHandle.standardInput.fileDescriptor) == 0,
+        if options.file == nil, shouldReadInput(FileHandle.standardInput.fileDescriptor, hasPrompt: !prompt.isEmpty),
            let stdinData = try? FileHandle.standardInput.readToEnd() {
             let stdinText = String(decoding: stdinData, as: UTF8.self)
                 .trimmingCharacters(in: .whitespacesAndNewlines)
@@ -126,6 +125,20 @@ struct GenerateCommand {
         } catch {
             output.fail(error)
         }
+    }
+
+    /// Whether to read `descriptor` (stdin) for prompt text.
+    ///
+    /// When there already is a prompt, only a shell pipe or a file counts.
+    /// Programs such as Node start their children with a socket as stdin and
+    /// often never close it, so reading that would wait forever.
+    static func shouldReadInput(_ descriptor: Int32, hasPrompt: Bool) -> Bool {
+        guard hasPrompt else {
+            return isatty(descriptor) == 0
+        }
+        var info = stat()
+        guard fstat(descriptor, &info) == 0 else { return false }
+        return info.st_mode & S_IFMT == S_IFIFO || info.st_mode & S_IFMT == S_IFREG
     }
 
     static func printUsage() {
