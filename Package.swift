@@ -15,6 +15,11 @@ let package = Package(
             linkerSettings: [
                 .linkedFramework("Network")
             ]
+        ),
+        .testTarget(
+            name: "llmTests",
+            dependencies: ["llm"],
+            path: "Tests/llmTests"
         )
     ]
 )

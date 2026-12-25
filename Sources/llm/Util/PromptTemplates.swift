@@ -14,8 +14,13 @@ struct PromptTemplates {
         return URL(fileURLWithPath: "/usr/local/share/llm-cli/templates")
     }()
 
+    /// The file for a template; the name may be given with or without ".txt".
+    static func url(named name: String) -> URL {
+        templatesDir.appendingPathComponent(name.hasSuffix(".txt") ? name : "\(name).txt")
+    }
+
     static func load(named name: String) throws -> String {
-        let templateURL = templatesDir.appendingPathComponent("\(name).txt")
+        let templateURL = url(named: name)
 
         guard FileManager.default.fileExists(atPath: templateURL.path) else {
             throw TemplateError.notFound(name)
@@ -32,11 +37,11 @@ struct PromptTemplates {
         return contents
             .filter { $0.hasSuffix(".txt") }
             .map { String($0.dropLast(4)) }
+            .sorted()
     }
 
     static func exists(named name: String) -> Bool {
-        let templateURL = templatesDir.appendingPathComponent("\(name).txt")
-        return FileManager.default.fileExists(atPath: templateURL.path)
+        return FileManager.default.fileExists(atPath: url(named: name).path)
     }
 }
 

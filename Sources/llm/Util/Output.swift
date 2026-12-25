@@ -20,6 +20,9 @@ enum OutputMode {
     }
 }
 
+/// What the process exits with; set when a command reports that it failed.
+nonisolated(unsafe) var exitStatus: Int32 = 0
+
 struct OutputHandler {
     let mode: OutputMode
 
@@ -52,12 +55,27 @@ struct OutputHandler {
         }
     }
 
+    /// Reports why the command failed and makes the process exit with status 1.
+    func fail(_ message: String) {
+        exitStatus = 1
+        printError(message)
+    }
+
+    func fail(_ error: Error) {
+        fail(error.localizedDescription)
+    }
+
+    /// Reports a problem the command can carry on after.
     func printError(_ error: Error) {
+        printError(error.localizedDescription)
+    }
+
+    func printError(_ message: String) {
         switch mode {
         case .human:
-            print("Error: \(error.localizedDescription)", to: &stderrStream)
+            print("Error: \(message)", to: &stderrStream)
         case .json:
-            let errorDict: [String: String] = ["error": error.localizedDescription]
+            let errorDict: [String: String] = ["error": message]
             if let data = try? JSONEncoder().encode(errorDict),
                let jsonString = String(data: data, encoding: .utf8) {
                 print(jsonString)

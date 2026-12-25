@@ -14,7 +14,7 @@ let commandArgs = Array(args.dropFirst())
 
 Task {
     await LLMCli.run(command: command, args: commandArgs)
-    Foundation.exit(0)
+    Foundation.exit(exitStatus)
 }
 
 dispatchMain()
@@ -68,8 +68,10 @@ struct LLMCli {
 
         case "run":
             // llm run [model] - shortcut for llm chat --model [model]
-            if args.isEmpty {
-                await ChatCommand.run(args: [])
+            if args.contains("--help") || args.contains("-h") {
+                ChatCommand.printUsage()
+            } else if args.isEmpty || args[0].hasPrefix("-") {
+                await ChatCommand.run(args: args)
             } else {
                 let modelArg = args[0]
                 let chatArgs = ["--model", modelArg] + Array(args.dropFirst())
@@ -89,8 +91,8 @@ struct LLMCli {
             printVersion()
 
         default:
-            print("Unknown command: \(command)")
-            print("Run 'llm help' for usage information")
+            print("Unknown command: \(command)", to: &stderrStream)
+            print("Run 'llm help' for usage information", to: &stderrStream)
             Foundation.exit(1)
         }
     }
@@ -188,50 +190,40 @@ struct LLMCli {
         if args.contains("--add") || args.contains("-a") {
             guard let nameIndex = args.firstIndex(where: { $0 == "--add" || $0 == "-a" }),
                   nameIndex + 1 < args.count else {
-                output.printMessage("Error: Template name required")
-                output.printMessage("Usage: llm templates --add <name>")
+                output.fail("Template name required. Usage: llm templates --add <name>")
                 return
             }
 
             let name = args[nameIndex + 1]
-            let fileName = name.hasSuffix(".txt") ? name : "\(name).txt"
-            let filePath = PromptTemplates.templatesDir.appendingPathComponent(fileName)
+            let filePath = PromptTemplates.url(named: name)
 
             // Check if template already exists
             if FileManager.default.fileExists(atPath: filePath.path) {
-                output.printMessage("⚠️  Template '\(name)' already exists")
+                output.fail("Template '\(name)' already exists")
                 output.printMessage("Use --edit to modify it or --remove to delete it")
                 return
             }
 
-            // Create template directory if needed
-            try? FileManager.default.createDirectory(at: PromptTemplates.templatesDir, withIntermediateDirectories: true)
-
-            // Create initial content
             let initialContent = "# \(name) template\n# Write your prompt template here\n"
-            try? initialContent.write(to: filePath, atomically: true, encoding: .utf8)
+            do {
+                // Create template directory if needed
+                try FileManager.default.createDirectory(at: PromptTemplates.templatesDir, withIntermediateDirectories: true)
+                try initialContent.write(to: filePath, atomically: true, encoding: .utf8)
+            } catch {
+                output.fail(error)
+                return
+            }
 
             // Open in default editor
-            let editor = ProcessInfo.processInfo.environment["EDITOR"] ?? "nano"
-            let task = Process()
-            task.executableURL = URL(fileURLWithPath: "/usr/bin/env")
-            task.arguments = [editor, filePath.path]
-            task.standardInput = FileHandle.standardInput
-            task.standardOutput = FileHandle.standardOutput
-            task.standardError = FileHandle.standardError
-
             do {
-                try task.run()
-                task.waitUntilExit()
-
-                if task.terminationStatus == 0 {
+                if try Editor.open(filePath) == 0 {
                     output.printMessage("✅ Template '\(name)' created successfully")
                     output.printMessage("Location: \(filePath.path)")
                 } else {
-                    output.printMessage("⚠️  Editor exited with non-zero status")
+                    output.fail("Editor exited with non-zero status")
                 }
             } catch {
-                output.printError(error)
+                output.fail(error)
             }
             return
         }
@@ -240,8 +232,7 @@ struct LLMCli {
         if args.contains("--view") || args.contains("-v") {
             guard let nameIndex = args.firstIndex(where: { $0 == "--view" || $0 == "-v" }),
                   nameIndex + 1 < args.count else {
-                output.printMessage("Error: Template name required")
-                output.printMessage("Usage: llm templates --view <name>")
+                output.fail("Template name required. Usage: llm templates --view <name>")
                 return
             }
 
@@ -253,7 +244,7 @@ struct LLMCli {
                 output.printMessage(content)
                 output.printMessage("────────────────────────────────")
             } catch {
-                output.printMessage("⚠️  Template '\(name)' not found")
+                output.fail("Template '\(name)' not found")
                 output.printMessage("Available templates: \(PromptTemplates.list().joined(separator: ", "))")
             }
             return
@@ -263,43 +254,30 @@ struct LLMCli {
         if args.contains("--edit") || args.contains("-e") {
             guard let nameIndex = args.firstIndex(where: { $0 == "--edit" || $0 == "-e" }),
                   nameIndex + 1 < args.count else {
-                output.printMessage("Error: Template name required")
-                output.printMessage("Usage: llm templates --edit <name>")
+                output.fail("Template name required. Usage: llm templates --edit <name>")
                 return
             }
 
             let name = args[nameIndex + 1]
-            let fileName = name.hasSuffix(".txt") ? name : "\(name).txt"
-            let filePath = PromptTemplates.templatesDir.appendingPathComponent(fileName)
+            let filePath = PromptTemplates.url(named: name)
 
             // Check if template exists
             guard FileManager.default.fileExists(atPath: filePath.path) else {
-                output.printMessage("⚠️  Template '\(name)' not found")
+                output.fail("Template '\(name)' not found")
                 output.printMessage("Available templates: \(PromptTemplates.list().joined(separator: ", "))")
                 output.printMessage("\nCreate with: llm templates --add \(name)")
                 return
             }
 
             // Open in default editor
-            let editor = ProcessInfo.processInfo.environment["EDITOR"] ?? "nano"
-            let task = Process()
-            task.executableURL = URL(fileURLWithPath: "/usr/bin/env")
-            task.arguments = [editor, filePath.path]
-            task.standardInput = FileHandle.standardInput
-            task.standardOutput = FileHandle.standardOutput
-            task.standardError = FileHandle.standardError
-
             do {
-                try task.run()
-                task.waitUntilExit()
-
-                if task.terminationStatus == 0 {
+                if try Editor.open(filePath) == 0 {
                     output.printMessage("✅ Template '\(name)' updated successfully")
                 } else {
-                    output.printMessage("⚠️  Editor exited with non-zero status")
+                    output.fail("Editor exited with non-zero status")
                 }
             } catch {
-                output.printError(error)
+                output.fail(error)
             }
             return
         }
@@ -308,18 +286,16 @@ struct LLMCli {
         if args.contains("--remove") || args.contains("-r") {
             guard let nameIndex = args.firstIndex(where: { $0 == "--remove" || $0 == "-r" }),
                   nameIndex + 1 < args.count else {
-                output.printMessage("Error: Template name required")
-                output.printMessage("Usage: llm templates --remove <name>")
+                output.fail("Template name required. Usage: llm templates --remove <name>")
                 return
             }
 
             let name = args[nameIndex + 1]
-            let fileName = name.hasSuffix(".txt") ? name : "\(name).txt"
-            let filePath = PromptTemplates.templatesDir.appendingPathComponent(fileName)
+            let filePath = PromptTemplates.url(named: name)
 
             // Check if template exists
             guard FileManager.default.fileExists(atPath: filePath.path) else {
-                output.printMessage("⚠️  Template '\(name)' not found")
+                output.fail("Template '\(name)' not found")
                 output.printMessage("Available templates: \(PromptTemplates.list().joined(separator: ", "))")
                 return
             }
@@ -329,7 +305,7 @@ struct LLMCli {
                 try FileManager.default.removeItem(at: filePath)
                 output.printMessage("✅ Template '\(name)' removed successfully")
             } catch {
-                output.printError(error)
+                output.fail(error)
             }
             return
         }
@@ -356,8 +332,12 @@ struct LLMCli {
         let output = OutputHandler()
 
         if args.contains("--clear") || args.contains("-c") {
-            await HistoryStore.shared.clear()
-            output.printMessage("🗑️  Conversation history cleared")
+            do {
+                try await HistoryStore.shared.clear()
+                output.printMessage("🗑️  Conversation history cleared")
+            } catch {
+                output.fail(error)
+            }
         } else if args.isEmpty || args.contains("--show") || args.contains("-s") {
             let messages = await HistoryStore.shared.getMessages()
 
@@ -420,51 +400,22 @@ struct LLMCli {
 
         output.printMessage("🔄 Active Sessions:\n")
 
-        // Check for running server processes
-        let task = Process()
-        task.executableURL = URL(fileURLWithPath: "/usr/bin/env")
-        task.arguments = ["pgrep", "-fl", "llm"]
-
-        let pipe = Pipe()
-        task.standardOutput = pipe
-
-        do {
-            try task.run()
-            task.waitUntilExit()
-
-            let data = pipe.fileHandleForReading.readDataToEndOfFile()
-            if let outputString = String(data: data, encoding: .utf8), !outputString.isEmpty {
-                let lines = outputString.components(separatedBy: .newlines).filter { !$0.isEmpty }
-
-                for line in lines {
-                    // Parse process info
-                    if line.contains("llm serve") || line.contains("llm s ") {
-                        let components = line.components(separatedBy: " ")
-                        if let pid = components.first {
-                            let portInfo = line.contains("--port") ? "custom port" : "port 8765"
-                            output.printMessage("  • Server (PID \(pid)) - \(portInfo)")
-                        }
-                    } else if line.contains("llm chat") || line.contains("llm c ") || line.contains("llm run") {
-                        let components = line.components(separatedBy: " ")
-                        if let pid = components.first {
-                            output.printMessage("  • Chat session (PID \(pid))")
-                        }
-                    } else if line.contains("llm generate") || line.contains("llm gen") || line.contains("llm g ") {
-                        let components = line.components(separatedBy: " ")
-                        if let pid = components.first {
-                            output.printMessage("  • Generate task (PID \(pid))")
-                        }
-                    }
-                }
-
-                if lines.isEmpty {
-                    output.printMessage("No active sessions")
-                }
-            } else {
-                output.printMessage("No active sessions")
-            }
-        } catch {
+        let sessions = Session.running()
+        if sessions.isEmpty {
             output.printMessage("No active sessions")
+        }
+
+        for session in sessions {
+            switch session.kind {
+            case .server(let port):
+                output.printMessage("  • Server (PID \(session.pid)) - port \(port)")
+            case .chat:
+                output.printMessage("  • Chat session (PID \(session.pid))")
+            case .tools:
+                output.printMessage("  • Tools session (PID \(session.pid))")
+            case .generate:
+                output.printMessage("  • Generate task (PID \(session.pid))")
+            }
         }
     }
 
@@ -490,103 +441,45 @@ struct LLMCli {
             return
         }
 
+        func stop(_ sessions: [Session], none: String) {
+            if sessions.isEmpty {
+                output.printMessage(none)
+                return
+            }
+            let stopped = sessions.filter { $0.stop() }
+            for session in sessions where !stopped.contains(session) {
+                output.fail("Could not stop process \(session.pid)")
+            }
+            if !stopped.isEmpty {
+                output.printMessage("✅ Stopped PID \(stopped.map { String($0.pid) }.joined(separator: ", "))")
+            }
+        }
+
         // Handle --all flag
         if args.contains("--all") {
             output.printMessage("🛑 Stopping all llm sessions...")
-
-            let task = Process()
-            task.executableURL = URL(fileURLWithPath: "/usr/bin/env")
-            task.arguments = ["pkill", "llm"]
-
-            do {
-                try task.run()
-                task.waitUntilExit()
-
-                if task.terminationStatus == 0 {
-                    output.printMessage("✅ All sessions stopped")
-                } else {
-                    output.printMessage("No active sessions to stop")
-                }
-            } catch {
-                output.printError(error)
-            }
+            stop(Session.running(), none: "No active sessions to stop")
             return
         }
 
         // Handle --servers flag
         if args.contains("--servers") {
             output.printMessage("🛑 Stopping all server processes...")
-
-            // Find PIDs of server processes (both "llm serve" and "llm s")
-            let task = Process()
-            task.executableURL = URL(fileURLWithPath: "/usr/bin/env")
-            task.arguments = ["pgrep", "-fl", "llm"]
-
-            let pipe = Pipe()
-            task.standardOutput = pipe
-
-            do {
-                try task.run()
-                task.waitUntilExit()
-
-                let data = pipe.fileHandleForReading.readDataToEndOfFile()
-                if let outputString = String(data: data, encoding: .utf8), !outputString.isEmpty {
-                    let lines = outputString.components(separatedBy: .newlines).filter { !$0.isEmpty }
-
-                    // Filter for server processes only
-                    var serverPids: [String] = []
-                    for line in lines {
-                        if line.contains("llm serve") || line.contains("llm s ") {
-                            if let pid = line.components(separatedBy: " ").first {
-                                serverPids.append(pid)
-                            }
-                        }
-                    }
-
-                    if serverPids.isEmpty {
-                        output.printMessage("No server processes found")
-                        return
-                    }
-
-                    // Kill each PID
-                    for pid in serverPids {
-                        let killTask = Process()
-                        killTask.executableURL = URL(fileURLWithPath: "/usr/bin/env")
-                        killTask.arguments = ["kill", pid]
-                        try? killTask.run()
-                        killTask.waitUntilExit()
-                    }
-
-                    output.printMessage("✅ Stopped \(serverPids.count) server process(es)")
-                } else {
-                    output.printMessage("No server processes found")
-                }
-            } catch {
-                output.printError(error)
+            let servers = Session.running().filter {
+                if case .server = $0.kind { true } else { false }
             }
+            stop(servers, none: "No server processes found")
             return
         }
 
         // Handle specific PID
-        if !args.isEmpty, let pid = args.first, !pid.hasPrefix("-") {
-            output.printMessage("🛑 Stopping process \(pid)...")
-
-            let task = Process()
-            task.executableURL = URL(fileURLWithPath: "/usr/bin/env")
-            task.arguments = ["kill", pid]
-
-            do {
-                try task.run()
-                task.waitUntilExit()
-
-                if task.terminationStatus == 0 {
-                    output.printMessage("✅ Process \(pid) stopped")
-                } else {
-                    output.printMessage("⚠️  Could not stop process \(pid). Process may not exist or you may lack permissions.")
-                }
-            } catch {
-                output.printError(error)
+        if let pid = args.first, !pid.hasPrefix("-") {
+            guard let session = Session.running().first(where: { String($0.pid) == pid }) else {
+                output.fail("\(pid) is not a running llm session. Use 'llm ps' to see the active ones.")
+                return
             }
+            output.printMessage("🛑 Stopping process \(pid)...")
+            stop([session], none: "")
             return
         }
 

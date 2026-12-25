@@ -4,12 +4,19 @@ import FoundationModels
 struct ToolsCommand {
     static func run(args: [String]) async {
         let output = OutputHandler()
+        do {
+            try await run(args: args, output: output)
+        } catch {
+            output.fail(error)
+        }
+    }
 
+    private static func run(args: [String], output: OutputHandler) async throws {
         // Parse arguments
         var shouldList = false
         var shouldDemo = false
         var shouldInteractive = false
-        var modelSize: ModelSize = .medium
+        var modelSize = try ModelSize.standard()
 
         var i = 0
         while i < args.count {
@@ -23,38 +30,30 @@ struct ToolsCommand {
             case "--interactive", "-i":
                 shouldInteractive = true
             case "--model", "-m":
-                i += 1
-                if i < args.count {
-                    modelSize = ModelSize(rawValue: args[i]) ?? .medium
-                }
+                modelSize = try ModelSize(optionValue(args, &i), from: arg)
             default:
                 break
             }
             i += 1
         }
 
-        do {
-            // Create sample tools
-            let sampleTools: [any Tool] = [
-                GetCurrentTimeTool(),
-                GetWeatherTool(),
-                SearchFilesTool()
-            ]
-            
-            let llm = try LLM(size: modelSize, tools: sampleTools)
+        // Create sample tools
+        let sampleTools: [any Tool] = [
+            GetCurrentTimeTool(),
+            GetWeatherTool(),
+            SearchFilesTool()
+        ]
 
-            if shouldList {
-                listTools(llm: llm, output: output)
-            } else if shouldDemo {
-                await demoTools(output: output)
-            } else if shouldInteractive {
-                await interactiveDemo(llm: llm, output: output)
-            } else {
-                printUsage()
-            }
+        let llm = try LLM(size: modelSize, tools: sampleTools)
 
-        } catch {
-            output.printError(error)
+        if shouldList {
+            listTools(llm: llm, output: output)
+        } else if shouldDemo {
+            await demoTools(output: output)
+        } else if shouldInteractive {
+            await interactiveDemo(llm: llm, output: output)
+        } else {
+            printUsage()
         }
     }
 
@@ -123,7 +122,12 @@ struct ToolsCommand {
 
         while true {
             print("You: ", terminator: "")
-            guard let userInput = readLine(), !userInput.isEmpty else {
+            guard let userInput = readLine() else {
+                // End of input (Ctrl-D or a closed pipe)
+                print()
+                break
+            }
+            guard !userInput.isEmpty else {
                 continue
             }
 
