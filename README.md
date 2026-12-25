@@ -330,7 +330,7 @@ llm generate "Hello"  # Returns JSON
 | `medium` | ~3B | Moderate | Balanced |
 | `large` | ~8B | High | Best Quality |
 
-**Note:** `large` model requires M-series Ultra chips.
+**Note:** macOS currently offers one on-device model, so every size uses that same model.
 
 ## Privacy & Security
 
@@ -351,13 +351,19 @@ llm-cli/
 │   │   ├── Generate.swift      # Text generation
 │   │   ├── Chat.swift          # Interactive chat
 │   │   ├── Tools.swift         # Tool management
+│   │   ├── Status.swift        # Model availability
 │   │   └── Serve.swift         # HTTP server
 │   ├── Models/
 │   │   └── LLM.swift           # FoundationModels wrapper
 │   └── Util/
 │       ├── Output.swift        # Output formatting
 │       ├── HistoryStore.swift  # Conversation persistence
+│       ├── Options.swift       # Shared option parsing
+│       ├── Sessions.swift      # Finding and stopping llm processes
+│       ├── HTTPRequest.swift   # Request parsing for the server
+│       ├── Editor.swift        # Opening templates in $EDITOR
 │       └── PromptTemplates.swift
+├── Tests/llmTests/             # Run with: swift test
 └── Templates/
     ├── summarize.txt
     └── code-review.txt
@@ -368,19 +374,6 @@ llm-cli/
 - macOS 26 (Tahoe) or later
 - Apple Silicon (M1/M2/M3/M4)
 - Swift 6.0 or later
-
-## Current Implementation Note
-
-This is a **mock implementation** demonstrating the architecture and API design for Apple's FoundationModels framework, which is planned for macOS 26. The actual `FoundationModels` framework is not yet available as of October 2025.
-
-The implementation shows:
-- Complete CLI structure and command handling
-- Async streaming patterns
-- HTTP server architecture
-- Tool calling interfaces
-- Output formatting (human + JSON)
-
-When Apple releases the FoundationModels framework, the mock `LLM.swift` can be replaced with actual API calls.
 
 ## Future Roadmap
 
