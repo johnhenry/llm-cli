@@ -396,51 +396,22 @@ struct LLMCli {
 
         output.printMessage("🔄 Active Sessions:\n")
 
-        // Check for running server processes
-        let task = Process()
-        task.executableURL = URL(fileURLWithPath: "/usr/bin/env")
-        task.arguments = ["pgrep", "-fl", "llm"]
-
-        let pipe = Pipe()
-        task.standardOutput = pipe
-
-        do {
-            try task.run()
-            task.waitUntilExit()
-
-            let data = pipe.fileHandleForReading.readDataToEndOfFile()
-            if let outputString = String(data: data, encoding: .utf8), !outputString.isEmpty {
-                let lines = outputString.components(separatedBy: .newlines).filter { !$0.isEmpty }
-
-                for line in lines {
-                    // Parse process info
-                    if line.contains("llm serve") || line.contains("llm s ") {
-                        let components = line.components(separatedBy: " ")
-                        if let pid = components.first {
-                            let portInfo = line.contains("--port") ? "custom port" : "port 8765"
-                            output.printMessage("  • Server (PID \(pid)) - \(portInfo)")
-                        }
-                    } else if line.contains("llm chat") || line.contains("llm c ") || line.contains("llm run") {
-                        let components = line.components(separatedBy: " ")
-                        if let pid = components.first {
-                            output.printMessage("  • Chat session (PID \(pid))")
-                        }
-                    } else if line.contains("llm generate") || line.contains("llm gen") || line.contains("llm g ") {
-                        let components = line.components(separatedBy: " ")
-                        if let pid = components.first {
-                            output.printMessage("  • Generate task (PID \(pid))")
-                        }
-                    }
-                }
-
-                if lines.isEmpty {
-                    output.printMessage("No active sessions")
-                }
-            } else {
-                output.printMessage("No active sessions")
-            }
-        } catch {
+        let sessions = Session.running()
+        if sessions.isEmpty {
             output.printMessage("No active sessions")
+        }
+
+        for session in sessions {
+            switch session.kind {
+            case .server(let port):
+                output.printMessage("  • Server (PID \(session.pid)) - port \(port)")
+            case .chat:
+                output.printMessage("  • Chat session (PID \(session.pid))")
+            case .tools:
+                output.printMessage("  • Tools session (PID \(session.pid))")
+            case .generate:
+                output.printMessage("  • Generate task (PID \(session.pid))")
+            }
         }
     }
 
@@ -466,103 +437,45 @@ struct LLMCli {
             return
         }
 
+        func stop(_ sessions: [Session], none: String) {
+            if sessions.isEmpty {
+                output.printMessage(none)
+                return
+            }
+            let stopped = sessions.filter { $0.stop() }
+            for session in sessions where !stopped.contains(session) {
+                output.fail("Could not stop process \(session.pid)")
+            }
+            if !stopped.isEmpty {
+                output.printMessage("✅ Stopped PID \(stopped.map { String($0.pid) }.joined(separator: ", "))")
+            }
+        }
+
         // Handle --all flag
         if args.contains("--all") {
             output.printMessage("🛑 Stopping all llm sessions...")
-
-            let task = Process()
-            task.executableURL = URL(fileURLWithPath: "/usr/bin/env")
-            task.arguments = ["pkill", "llm"]
-
-            do {
-                try task.run()
-                task.waitUntilExit()
-
-                if task.terminationStatus == 0 {
-                    output.printMessage("✅ All sessions stopped")
-                } else {
-                    output.printMessage("No active sessions to stop")
-                }
-            } catch {
-                output.fail(error)
-            }
+            stop(Session.running(), none: "No active sessions to stop")
             return
         }
 
         // Handle --servers flag
         if args.contains("--servers") {
             output.printMessage("🛑 Stopping all server processes...")
-
-            // Find PIDs of server processes (both "llm serve" and "llm s")
-            let task = Process()
-            task.executableURL = URL(fileURLWithPath: "/usr/bin/env")
-            task.arguments = ["pgrep", "-fl", "llm"]
-
-            let pipe = Pipe()
-            task.standardOutput = pipe
-
-            do {
-                try task.run()
-                task.waitUntilExit()
-
-                let data = pipe.fileHandleForReading.readDataToEndOfFile()
-                if let outputString = String(data: data, encoding: .utf8), !outputString.isEmpty {
-                    let lines = outputString.components(separatedBy: .newlines).filter { !$0.isEmpty }
-
-                    // Filter for server processes only
-                    var serverPids: [String] = []
-                    for line in lines {
-                        if line.contains("llm serve") || line.contains("llm s ") {
-                            if let pid = line.components(separatedBy: " ").first {
-                                serverPids.append(pid)
-                            }
-                        }
-                    }
-
-                    if serverPids.isEmpty {
-                        output.printMessage("No server processes found")
-                        return
-                    }
-
-                    // Kill each PID
-                    for pid in serverPids {
-                        let killTask = Process()
-                        killTask.executableURL = URL(fileURLWithPath: "/usr/bin/env")
-                        killTask.arguments = ["kill", pid]
-                        try? killTask.run()
-                        killTask.waitUntilExit()
-                    }
-
-                    output.printMessage("✅ Stopped \(serverPids.count) server process(es)")
-                } else {
-                    output.printMessage("No server processes found")
-                }
-            } catch {
-                output.fail(error)
+            let servers = Session.running().filter {
+                if case .server = $0.kind { true } else { false }
             }
+            stop(servers, none: "No server processes found")
             return
         }
 
         // Handle specific PID
-        if !args.isEmpty, let pid = args.first, !pid.hasPrefix("-") {
-            output.printMessage("🛑 Stopping process \(pid)...")
-
-            let task = Process()
-            task.executableURL = URL(fileURLWithPath: "/usr/bin/env")
-            task.arguments = ["kill", pid]
-
-            do {
-                try task.run()
-                task.waitUntilExit()
-
-                if task.terminationStatus == 0 {
-                    output.printMessage("✅ Process \(pid) stopped")
-                } else {
-                    output.fail("Could not stop process \(pid). Process may not exist or you may lack permissions.")
-                }
-            } catch {
-                output.fail(error)
+        if let pid = args.first, !pid.hasPrefix("-") {
+            guard let session = Session.running().first(where: { String($0.pid) == pid }) else {
+                output.fail("\(pid) is not a running llm session. Use 'llm ps' to see the active ones.")
+                return
             }
+            output.printMessage("🛑 Stopping process \(pid)...")
+            stop([session], none: "")
             return
         }
 
