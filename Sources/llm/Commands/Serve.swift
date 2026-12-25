@@ -79,21 +79,21 @@ struct ServeCommand {
 
     private static func handleConnection(_ connection: NWConnection, llm: LLM, output: OutputHandler) async {
         do {
-            // Receive HTTP request
-            guard let data = try await receiveData(from: connection),
-                  let request = String(data: data, encoding: .utf8) else {
+            let prompt: String
+            switch try await receiveRequest(from: connection) {
+            case .incomplete:
+                // The client went away before sending the whole request
                 connection.cancel()
                 return
+            case .invalid(let statusCode, let reason):
+                sendError(reason, statusCode: statusCode, on: connection)
+                return
+            case .body(let body):
+                prompt = body
             }
 
-            // Parse HTTP request to extract body
-            let prompt = parseHTTPBody(from: request)
-
             if prompt.isEmpty {
-                let response = createHTTPResponse(statusCode: 400, body: "{\"error\": \"No prompt provided\"}")
-                connection.send(content: response.data(using: .utf8), completion: .contentProcessed { _ in
-                    connection.cancel()
-                })
+                sendError("No prompt provided", statusCode: 400, on: connection)
                 return
             }
 
@@ -117,54 +117,54 @@ struct ServeCommand {
             output.printMessage("✅ Response sent (\(result.elapsed)s)\n")
 
         } catch {
-            let errorDict: [String: String] = ["error": error.localizedDescription]
-            let errorBody: String
-            if let errorData = try? JSONEncoder().encode(errorDict),
-               let errorJson = String(data: errorData, encoding: .utf8) {
-                errorBody = errorJson
-            } else {
-                errorBody = "{\"error\": \"An error occurred\"}"
-            }
-            let errorResponse = createHTTPResponse(statusCode: 500, body: errorBody)
-            connection.send(content: errorResponse.data(using: .utf8), completion: .contentProcessed { _ in
-                connection.cancel()
-            })
+            sendError(error.localizedDescription, statusCode: 500, on: connection)
         }
     }
 
-    private static func receiveData(from connection: NWConnection) async throws -> Data? {
+    private static func sendError(_ message: String, statusCode: Int, on connection: NWConnection) {
+        let body = (try? JSONEncoder().encode(["error": message])).map { String(decoding: $0, as: UTF8.self) }
+            ?? "{\"error\": \"An error occurred\"}"
+        let response = createHTTPResponse(statusCode: statusCode, body: body)
+        connection.send(content: response.data(using: .utf8), completion: .contentProcessed { _ in
+            connection.cancel()
+        })
+    }
+
+    /// Reads until the whole request is in, however many packets it takes.
+    private static func receiveRequest(from connection: NWConnection) async throws -> HTTPRequest {
+        var buffer = Data()
+
+        while true {
+            let (data, isComplete) = try await receiveChunk(from: connection)
+            buffer.append(data)
+
+            let request = HTTPRequest.parse(buffer)
+            if request != .incomplete || isComplete {
+                return request
+            }
+        }
+    }
+
+    private static func receiveChunk(from connection: NWConnection) async throws -> (Data, isComplete: Bool) {
         return try await withCheckedThrowingContinuation { continuation in
             connection.receive(minimumIncompleteLength: 1, maximumLength: 65536) { data, _, isComplete, error in
                 if let error = error {
                     continuation.resume(throwing: error)
-                    return
-                }
-
-                if let data = data {
-                    continuation.resume(returning: data)
-                } else if isComplete {
-                    continuation.resume(returning: nil)
                 } else {
-                    continuation.resume(returning: Data())
+                    continuation.resume(returning: (data ?? Data(), isComplete))
                 }
             }
         }
     }
 
-    private static func parseHTTPBody(from request: String) -> String {
-        // Simple HTTP body extraction
-        let lines = request.components(separatedBy: "\r\n")
-
-        if let emptyLineIndex = lines.firstIndex(where: { $0.isEmpty }) {
-            let bodyLines = lines[(emptyLineIndex + 1)...]
-            return bodyLines.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
-        }
-
-        return ""
-    }
-
     private static func createHTTPResponse(statusCode: Int, body: String) -> String {
-        let statusText = statusCode == 200 ? "OK" : (statusCode == 400 ? "Bad Request" : "Internal Server Error")
+        let statusText = switch statusCode {
+        case 200: "OK"
+        case 400: "Bad Request"
+        case 411: "Length Required"
+        case 413: "Payload Too Large"
+        default: "Internal Server Error"
+        }
 
         return """
         HTTP/1.1 \(statusCode) \(statusText)\r
