@@ -76,10 +76,11 @@ final class LLM: TextGenerator, @unchecked Sendable {
         if let instructions = instructions {
             self.session = LanguageModelSession(
                 model: model,
+                tools: tools,
                 instructions: { instructions }
             )
         } else {
-            self.session = LanguageModelSession(model: model)
+            self.session = LanguageModelSession(model: model, tools: tools)
         }
     }
 
