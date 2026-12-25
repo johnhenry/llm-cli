@@ -332,8 +332,12 @@ struct LLMCli {
         let output = OutputHandler()
 
         if args.contains("--clear") || args.contains("-c") {
-            await HistoryStore.shared.clear()
-            output.printMessage("🗑️  Conversation history cleared")
+            do {
+                try await HistoryStore.shared.clear()
+                output.printMessage("🗑️  Conversation history cleared")
+            } catch {
+                output.fail(error)
+            }
         } else if args.isEmpty || args.contains("--show") || args.contains("-s") {
             let messages = await HistoryStore.shared.getMessages()
 

@@ -22,7 +22,7 @@ struct ChatCommand {
             case "--model", "-m":
                 modelSize = try ModelSize(optionValue(args, &i), from: arg)
             case "--clear":
-                await HistoryStore.shared.clear()
+                try await HistoryStore.shared.clear()
                 output.printMessage("💬 Conversation history cleared")
                 return
             default:
@@ -76,11 +76,15 @@ struct ChatCommand {
             }
 
             if trimmed == "clear" {
-                await history.clear()
+                do {
+                    try await history.clear()
+                    output.printMessage("💬 Conversation history cleared\n")
+                } catch {
+                    output.printError(error)
+                }
                 // A new session, because the old one still remembers everything
                 llm = try makeModel()
                 isFirstMessage = true
-                output.printMessage("💬 Conversation history cleared\n")
                 continue
             }
 
