@@ -123,7 +123,12 @@ struct ToolsCommand {
 
         while true {
             print("You: ", terminator: "")
-            guard let userInput = readLine(), !userInput.isEmpty else {
+            guard let userInput = readLine() else {
+                // End of input (Ctrl-D or a closed pipe)
+                print()
+                break
+            }
+            guard !userInput.isEmpty else {
                 continue
             }
 
