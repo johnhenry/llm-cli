@@ -54,7 +54,7 @@ struct ToolsCommand {
             }
 
         } catch {
-            output.printError(error)
+            output.fail(error)
         }
     }
 

@@ -42,7 +42,7 @@ struct ServeCommand {
             _ = try LLM(size: size)
             try await startServer(port: port, output: output) { try LLM(size: size) }
         } catch {
-            output.printError(error)
+            output.fail(error)
         }
     }
 
@@ -67,22 +67,22 @@ struct ServeCommand {
             }
         }
 
-        listener.stateUpdateHandler = { state in
+        // Runs until the listener fails, for example because the port is taken
+        let states = AsyncStream<NWListener.State> { continuation in
+            listener.stateUpdateHandler = { continuation.yield($0) }
+        }
+        defer { listener.cancel() }
+        listener.start(queue: .global())
+
+        for await state in states {
             switch state {
             case .ready:
                 output.printMessage("✅ Server is ready and listening")
             case .failed(let error):
-                output.printError(error)
+                throw error
             default:
                 break
             }
-        }
-
-        listener.start(queue: .global())
-
-        // Keep the server running indefinitely
-        while true {
-            try await Task.sleep(for: .seconds(3600)) // Sleep for 1 hour at a time
         }
     }
 

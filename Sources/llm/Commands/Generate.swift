@@ -55,7 +55,7 @@ struct GenerateCommand {
                 let url = URL(fileURLWithPath: filePath)
                 prompt = try String(contentsOf: url, encoding: .utf8)
             } catch {
-                output.printError(error)
+                output.fail(error)
                 return
             }
         }
@@ -82,7 +82,7 @@ struct GenerateCommand {
                 let templateContent = try PromptTemplates.load(named: templateName)
                 prompt = templateContent + "\n" + prompt
             } catch {
-                output.printError(error)
+                output.fail(error)
                 return
             }
         }
@@ -97,8 +97,7 @@ struct GenerateCommand {
 
         // Validate that we have a prompt
         if prompt.isEmpty {
-            output.printMessage("Error: No prompt provided")
-            output.printMessage("Run 'llm generate --help' for usage information")
+            output.fail("No prompt provided. Run 'llm generate --help' for usage information.")
             return
         }
 
@@ -119,7 +118,7 @@ struct GenerateCommand {
             }
 
         } catch {
-            output.printError(error)
+            output.fail(error)
         }
     }
 

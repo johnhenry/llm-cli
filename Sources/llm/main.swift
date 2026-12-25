@@ -14,7 +14,7 @@ let commandArgs = Array(args.dropFirst())
 
 Task {
     await LLMCli.run(command: command, args: commandArgs)
-    Foundation.exit(0)
+    Foundation.exit(exitStatus)
 }
 
 dispatchMain()
@@ -89,8 +89,8 @@ struct LLMCli {
             printVersion()
 
         default:
-            print("Unknown command: \(command)")
-            print("Run 'llm help' for usage information")
+            print("Unknown command: \(command)", to: &stderrStream)
+            print("Run 'llm help' for usage information", to: &stderrStream)
             Foundation.exit(1)
         }
     }
@@ -188,8 +188,7 @@ struct LLMCli {
         if args.contains("--add") || args.contains("-a") {
             guard let nameIndex = args.firstIndex(where: { $0 == "--add" || $0 == "-a" }),
                   nameIndex + 1 < args.count else {
-                output.printMessage("Error: Template name required")
-                output.printMessage("Usage: llm templates --add <name>")
+                output.fail("Template name required. Usage: llm templates --add <name>")
                 return
             }
 
@@ -199,7 +198,7 @@ struct LLMCli {
 
             // Check if template already exists
             if FileManager.default.fileExists(atPath: filePath.path) {
-                output.printMessage("⚠️  Template '\(name)' already exists")
+                output.fail("Template '\(name)' already exists")
                 output.printMessage("Use --edit to modify it or --remove to delete it")
                 return
             }
@@ -228,10 +227,10 @@ struct LLMCli {
                     output.printMessage("✅ Template '\(name)' created successfully")
                     output.printMessage("Location: \(filePath.path)")
                 } else {
-                    output.printMessage("⚠️  Editor exited with non-zero status")
+                    output.fail("Editor exited with non-zero status")
                 }
             } catch {
-                output.printError(error)
+                output.fail(error)
             }
             return
         }
@@ -240,8 +239,7 @@ struct LLMCli {
         if args.contains("--view") || args.contains("-v") {
             guard let nameIndex = args.firstIndex(where: { $0 == "--view" || $0 == "-v" }),
                   nameIndex + 1 < args.count else {
-                output.printMessage("Error: Template name required")
-                output.printMessage("Usage: llm templates --view <name>")
+                output.fail("Template name required. Usage: llm templates --view <name>")
                 return
             }
 
@@ -253,7 +251,7 @@ struct LLMCli {
                 output.printMessage(content)
                 output.printMessage("────────────────────────────────")
             } catch {
-                output.printMessage("⚠️  Template '\(name)' not found")
+                output.fail("Template '\(name)' not found")
                 output.printMessage("Available templates: \(PromptTemplates.list().joined(separator: ", "))")
             }
             return
@@ -263,8 +261,7 @@ struct LLMCli {
         if args.contains("--edit") || args.contains("-e") {
             guard let nameIndex = args.firstIndex(where: { $0 == "--edit" || $0 == "-e" }),
                   nameIndex + 1 < args.count else {
-                output.printMessage("Error: Template name required")
-                output.printMessage("Usage: llm templates --edit <name>")
+                output.fail("Template name required. Usage: llm templates --edit <name>")
                 return
             }
 
@@ -274,7 +271,7 @@ struct LLMCli {
 
             // Check if template exists
             guard FileManager.default.fileExists(atPath: filePath.path) else {
-                output.printMessage("⚠️  Template '\(name)' not found")
+                output.fail("Template '\(name)' not found")
                 output.printMessage("Available templates: \(PromptTemplates.list().joined(separator: ", "))")
                 output.printMessage("\nCreate with: llm templates --add \(name)")
                 return
@@ -296,10 +293,10 @@ struct LLMCli {
                 if task.terminationStatus == 0 {
                     output.printMessage("✅ Template '\(name)' updated successfully")
                 } else {
-                    output.printMessage("⚠️  Editor exited with non-zero status")
+                    output.fail("Editor exited with non-zero status")
                 }
             } catch {
-                output.printError(error)
+                output.fail(error)
             }
             return
         }
@@ -308,8 +305,7 @@ struct LLMCli {
         if args.contains("--remove") || args.contains("-r") {
             guard let nameIndex = args.firstIndex(where: { $0 == "--remove" || $0 == "-r" }),
                   nameIndex + 1 < args.count else {
-                output.printMessage("Error: Template name required")
-                output.printMessage("Usage: llm templates --remove <name>")
+                output.fail("Template name required. Usage: llm templates --remove <name>")
                 return
             }
 
@@ -319,7 +315,7 @@ struct LLMCli {
 
             // Check if template exists
             guard FileManager.default.fileExists(atPath: filePath.path) else {
-                output.printMessage("⚠️  Template '\(name)' not found")
+                output.fail("Template '\(name)' not found")
                 output.printMessage("Available templates: \(PromptTemplates.list().joined(separator: ", "))")
                 return
             }
@@ -329,7 +325,7 @@ struct LLMCli {
                 try FileManager.default.removeItem(at: filePath)
                 output.printMessage("✅ Template '\(name)' removed successfully")
             } catch {
-                output.printError(error)
+                output.fail(error)
             }
             return
         }
@@ -508,7 +504,7 @@ struct LLMCli {
                     output.printMessage("No active sessions to stop")
                 }
             } catch {
-                output.printError(error)
+                output.fail(error)
             }
             return
         }
@@ -562,7 +558,7 @@ struct LLMCli {
                     output.printMessage("No server processes found")
                 }
             } catch {
-                output.printError(error)
+                output.fail(error)
             }
             return
         }
@@ -582,10 +578,10 @@ struct LLMCli {
                 if task.terminationStatus == 0 {
                     output.printMessage("✅ Process \(pid) stopped")
                 } else {
-                    output.printMessage("⚠️  Could not stop process \(pid). Process may not exist or you may lack permissions.")
+                    output.fail("Could not stop process \(pid). Process may not exist or you may lack permissions.")
                 }
             } catch {
-                output.printError(error)
+                output.fail(error)
             }
             return
         }

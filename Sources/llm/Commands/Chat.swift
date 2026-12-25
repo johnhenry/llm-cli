@@ -43,7 +43,7 @@ struct ChatCommand {
                 readInput: { readLine() }
             )
         } catch {
-            output.printError(error)
+            output.fail(error)
         }
     }
 

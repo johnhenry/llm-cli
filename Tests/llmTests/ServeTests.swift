@@ -28,6 +28,20 @@ import Testing
         #expect(try await ask(long, port: port) == long + " 1")
     }
 
+    @Test(.timeLimit(.minutes(1)))
+    func aTakenPortIsAnError() async throws {
+        let port: UInt16 = 18932
+        let first = Task {
+            try await ServeCommand.startServer(port: port, output: OutputHandler(mode: .json)) { CountingModel() }
+        }
+        defer { first.cancel() }
+        _ = try await ask("ready?", port: port)
+
+        await #expect(throws: (any Error).self) {
+            try await ServeCommand.startServer(port: port, output: OutputHandler(mode: .json)) { CountingModel() }
+        }
+    }
+
     func ask(_ prompt: String, port: UInt16) async throws -> String {
         var request = URLRequest(url: URL(string: "http://127.0.0.1:\(port)")!)
         request.httpMethod = "POST"
