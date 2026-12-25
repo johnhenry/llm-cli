@@ -39,6 +39,14 @@ enum LLMError: Error, LocalizedError {
     }
 }
 
+/// What `current` adds to `previous`, two snapshots of a growing text.
+///
+/// Compares Unicode scalars, not characters: new text can join the last
+/// character ("👨" growing into "👨‍👩‍👧"), which leaves the character count as it was.
+func newText(in current: String, after previous: String) -> String {
+    String(String.UnicodeScalarView(current.unicodeScalars.dropFirst(previous.unicodeScalars.count)))
+}
+
 /// Anything that can answer a prompt. `LLM` is the real one; tests use fakes.
 protocol TextGenerator: Sendable {
     func streamText(from prompt: String) -> AsyncThrowingStream<String, Error>
@@ -120,8 +128,8 @@ final class LLM: TextGenerator, @unchecked Sendable {
                     for try await partialResponse in stream {
                         let currentContent = partialResponse.content
                         // Yield only the new content (delta)
-                        if currentContent.count > lastContent.count {
-                            let newContent = String(currentContent.dropFirst(lastContent.count))
+                        let newContent = newText(in: currentContent, after: lastContent)
+                        if !newContent.isEmpty {
                             continuation.yield(newContent)
                             lastContent = currentContent
                         }
