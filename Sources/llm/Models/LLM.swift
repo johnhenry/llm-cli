@@ -44,6 +44,22 @@ protocol TextGenerator: Sendable {
     func streamText(from prompt: String) -> AsyncThrowingStream<String, Error>
 }
 
+extension TextGenerator {
+    func streamJSON(from prompt: String) async throws -> GenerationResult {
+        let startTime = Date()
+        var tokens: [String] = []
+        var fullText = ""
+
+        for try await token in streamText(from: prompt) {
+            tokens.append(token)
+            fullText += token
+        }
+
+        let elapsed = Date().timeIntervalSince(startTime)
+        return GenerationResult(tokens: tokens, text: fullText.trimmingCharacters(in: .whitespaces), elapsed: elapsed)
+    }
+}
+
 final class LLM: TextGenerator, @unchecked Sendable {
     let size: ModelSize
     private let session: LanguageModelSession
@@ -124,20 +140,6 @@ final class LLM: TextGenerator, @unchecked Sendable {
                 }
             }
         }
-    }
-
-    func streamJSON(from prompt: String) async throws -> GenerationResult {
-        let startTime = Date()
-        var tokens: [String] = []
-        var fullText = ""
-
-        for try await token in streamText(from: prompt) {
-            tokens.append(token)
-            fullText += token
-        }
-
-        let elapsed = Date().timeIntervalSince(startTime)
-        return GenerationResult(tokens: tokens, text: fullText.trimmingCharacters(in: .whitespaces), elapsed: elapsed)
     }
 
     func getTools() -> [any Tool] {

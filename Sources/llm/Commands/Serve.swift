@@ -37,14 +37,23 @@ struct ServeCommand {
         output.printMessage("\nPress Ctrl+C to stop\n")
 
         do {
-            let llm = try LLM(size: modelSize)
-            try await startServer(port: port, llm: llm, output: output)
+            let size = modelSize
+            // Fail now, not on the first request, if the model is unavailable
+            _ = try LLM(size: size)
+            try await startServer(port: port, output: output) { try LLM(size: size) }
         } catch {
             output.printError(error)
         }
     }
 
-    private static func startServer(port: UInt16, llm: LLM, output: OutputHandler) async throws {
+    /// Runs until the listener fails. Each request gets its own model from
+    /// `makeModel`: a shared session keeps every earlier request in its context
+    /// window and refuses a prompt while it is answering another one.
+    static func startServer(
+        port: UInt16,
+        output: OutputHandler,
+        makeModel: @escaping @Sendable () throws -> any TextGenerator
+    ) async throws {
         guard let nwPort = NWEndpoint.Port(rawValue: port) else {
             throw LLMError.invalidConfiguration
         }
@@ -54,7 +63,7 @@ struct ServeCommand {
             connection.start(queue: .global())
 
             Task {
-                await handleConnection(connection, llm: llm, output: output)
+                await handleConnection(connection, output: output, makeModel: makeModel)
             }
         }
 
@@ -77,7 +86,11 @@ struct ServeCommand {
         }
     }
 
-    private static func handleConnection(_ connection: NWConnection, llm: LLM, output: OutputHandler) async {
+    private static func handleConnection(
+        _ connection: NWConnection,
+        output: OutputHandler,
+        makeModel: @Sendable () throws -> any TextGenerator
+    ) async {
         do {
             let prompt: String
             switch try await receiveRequest(from: connection) {
@@ -100,7 +113,7 @@ struct ServeCommand {
             output.printMessage("📨 Request: \(prompt.prefix(50))...")
 
             // Generate response
-            let result = try await llm.streamJSON(from: prompt)
+            let result = try await makeModel().streamJSON(from: prompt)
 
             // Encode as JSON
             let encoder = JSONEncoder()
