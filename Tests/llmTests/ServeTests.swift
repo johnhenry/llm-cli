@@ -16,7 +16,7 @@ import Testing
 
     @Test(.timeLimit(.minutes(1)))
     func everyRequestGetsAFreshModel() async throws {
-        let port: UInt16 = 18931
+        let port = try freePort()
         let server = Task {
             try await ServeCommand.startServer(port: port, output: OutputHandler(mode: .json)) { CountingModel() }
         }
@@ -30,7 +30,7 @@ import Testing
 
     @Test(.timeLimit(.minutes(1)))
     func aTakenPortIsAnError() async throws {
-        let port: UInt16 = 18932
+        let port = try freePort()
         let first = Task {
             try await ServeCommand.startServer(port: port, output: OutputHandler(mode: .json)) { CountingModel() }
         }
@@ -40,6 +40,23 @@ import Testing
         await #expect(throws: (any Error).self) {
             try await ServeCommand.startServer(port: port, output: OutputHandler(mode: .json)) { CountingModel() }
         }
+    }
+
+    /// A port that nothing listens on: the system picks one, and it is released again.
+    func freePort() throws -> UInt16 {
+        let descriptor = socket(AF_INET, SOCK_STREAM, 0)
+        defer { close(descriptor) }
+        var address = sockaddr_in()
+        address.sin_family = sa_family_t(AF_INET)
+        address.sin_addr.s_addr = INADDR_ANY
+        var length = socklen_t(MemoryLayout<sockaddr_in>.size)
+        let result = withUnsafeMutablePointer(to: &address) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                bind(descriptor, $0, length) == 0 ? getsockname(descriptor, $0, &length) : -1
+            }
+        }
+        try #require(result == 0)
+        return UInt16(bigEndian: address.sin_port)
     }
 
     func ask(_ prompt: String, port: UInt16) async throws -> String {
