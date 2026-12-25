@@ -195,8 +195,7 @@ struct LLMCli {
             }
 
             let name = args[nameIndex + 1]
-            let fileName = name.hasSuffix(".txt") ? name : "\(name).txt"
-            let filePath = PromptTemplates.templatesDir.appendingPathComponent(fileName)
+            let filePath = PromptTemplates.url(named: name)
 
             // Check if template already exists
             if FileManager.default.fileExists(atPath: filePath.path) {
@@ -205,27 +204,19 @@ struct LLMCli {
                 return
             }
 
-            // Create template directory if needed
-            try? FileManager.default.createDirectory(at: PromptTemplates.templatesDir, withIntermediateDirectories: true)
-
-            // Create initial content
             let initialContent = "# \(name) template\n# Write your prompt template here\n"
-            try? initialContent.write(to: filePath, atomically: true, encoding: .utf8)
+            do {
+                // Create template directory if needed
+                try FileManager.default.createDirectory(at: PromptTemplates.templatesDir, withIntermediateDirectories: true)
+                try initialContent.write(to: filePath, atomically: true, encoding: .utf8)
+            } catch {
+                output.fail(error)
+                return
+            }
 
             // Open in default editor
-            let editor = ProcessInfo.processInfo.environment["EDITOR"] ?? "nano"
-            let task = Process()
-            task.executableURL = URL(fileURLWithPath: "/usr/bin/env")
-            task.arguments = [editor, filePath.path]
-            task.standardInput = FileHandle.standardInput
-            task.standardOutput = FileHandle.standardOutput
-            task.standardError = FileHandle.standardError
-
             do {
-                try task.run()
-                task.waitUntilExit()
-
-                if task.terminationStatus == 0 {
+                if try Editor.open(filePath) == 0 {
                     output.printMessage("✅ Template '\(name)' created successfully")
                     output.printMessage("Location: \(filePath.path)")
                 } else {
@@ -268,8 +259,7 @@ struct LLMCli {
             }
 
             let name = args[nameIndex + 1]
-            let fileName = name.hasSuffix(".txt") ? name : "\(name).txt"
-            let filePath = PromptTemplates.templatesDir.appendingPathComponent(fileName)
+            let filePath = PromptTemplates.url(named: name)
 
             // Check if template exists
             guard FileManager.default.fileExists(atPath: filePath.path) else {
@@ -280,19 +270,8 @@ struct LLMCli {
             }
 
             // Open in default editor
-            let editor = ProcessInfo.processInfo.environment["EDITOR"] ?? "nano"
-            let task = Process()
-            task.executableURL = URL(fileURLWithPath: "/usr/bin/env")
-            task.arguments = [editor, filePath.path]
-            task.standardInput = FileHandle.standardInput
-            task.standardOutput = FileHandle.standardOutput
-            task.standardError = FileHandle.standardError
-
             do {
-                try task.run()
-                task.waitUntilExit()
-
-                if task.terminationStatus == 0 {
+                if try Editor.open(filePath) == 0 {
                     output.printMessage("✅ Template '\(name)' updated successfully")
                 } else {
                     output.fail("Editor exited with non-zero status")
@@ -312,8 +291,7 @@ struct LLMCli {
             }
 
             let name = args[nameIndex + 1]
-            let fileName = name.hasSuffix(".txt") ? name : "\(name).txt"
-            let filePath = PromptTemplates.templatesDir.appendingPathComponent(fileName)
+            let filePath = PromptTemplates.url(named: name)
 
             // Check if template exists
             guard FileManager.default.fileExists(atPath: filePath.path) else {
