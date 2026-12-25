@@ -1,20 +1,15 @@
 import Foundation
 
-struct GenerateCommand {
-    static func run(args: [String]) async {
-        let output = OutputHandler()
+struct GenerateOptions: Equatable {
+    var prompt = ""
+    var file: String?
+    var template: String?
+    var modelSize: ModelSize = .medium
+    var useContext = false
 
-        // Parse arguments
-        var prompt = ""
-        var template: String?
-        var modelSize: ModelSize = .medium
-        var useContext = false
-        var fileInput: String?
-
-        // Check for default model from environment
-        if let envModel = ProcessInfo.processInfo.environment["LLM_MODEL"] {
-            modelSize = ModelSize(rawValue: envModel) ?? .medium
-        }
+    init(_ args: [String], environment: [String: String] = ProcessInfo.processInfo.environment) throws {
+        var words: [String] = []
+        var model: ModelSize?
 
         var i = 0
         while i < args.count {
@@ -22,35 +17,47 @@ struct GenerateCommand {
 
             switch arg {
             case "--file", "-f":
-                i += 1
-                if i < args.count {
-                    fileInput = args[i]
-                }
+                file = try optionValue(args, &i)
             case "--template", "-t":
-                i += 1
-                if i < args.count {
-                    template = args[i]
-                }
+                template = try optionValue(args, &i)
             case "--model", "-m":
-                i += 1
-                if i < args.count {
-                    modelSize = ModelSize(rawValue: args[i]) ?? .medium
-                }
+                model = try ModelSize(optionValue(args, &i), from: arg)
             case "--context", "-c":
                 useContext = true
             case "--json":
                 // Already handled by OutputMode.detect()
                 break
             default:
-                if !arg.hasPrefix("-") {
-                    prompt = arg
+                // A quoted prompt may start with a dash: "- list three fruits"
+                if arg.hasPrefix("-") && !arg.contains(where: \.isWhitespace) {
+                    throw OptionError.unknown(arg)
                 }
+                words.append(arg)
             }
             i += 1
         }
 
+        // An unquoted prompt arrives as one argument per word
+        prompt = words.joined(separator: " ")
+        modelSize = try model ?? .standard(environment: environment)
+    }
+}
+
+struct GenerateCommand {
+    static func run(args: [String]) async {
+        let output = OutputHandler()
+
+        let options: GenerateOptions
+        do {
+            options = try GenerateOptions(args)
+        } catch {
+            output.fail(error)
+            return
+        }
+        var prompt = options.prompt
+
         // Handle file input
-        if let filePath = fileInput {
+        if let filePath = options.file {
             do {
                 let url = URL(fileURLWithPath: filePath)
                 prompt = try String(contentsOf: url, encoding: .utf8)
@@ -77,7 +84,7 @@ struct GenerateCommand {
         }
 
         // Load template if specified
-        if let templateName = template {
+        if let templateName = options.template {
             do {
                 let templateContent = try PromptTemplates.load(named: templateName)
                 prompt = templateContent + "\n" + prompt
@@ -88,7 +95,7 @@ struct GenerateCommand {
         }
 
         // Add context if requested
-        if useContext {
+        if options.useContext {
             let context = await HistoryStore.shared.getContext()
             if !context.isEmpty {
                 prompt = context + "\n[user]: " + prompt
@@ -103,7 +110,7 @@ struct GenerateCommand {
 
         // Generate
         do {
-            let llm = try LLM(size: modelSize)
+            let llm = try LLM(size: options.modelSize)
 
             if output.mode == .json {
                 // Generate complete response for JSON output

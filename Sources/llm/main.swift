@@ -68,8 +68,10 @@ struct LLMCli {
 
         case "run":
             // llm run [model] - shortcut for llm chat --model [model]
-            if args.isEmpty {
-                await ChatCommand.run(args: [])
+            if args.contains("--help") || args.contains("-h") {
+                ChatCommand.printUsage()
+            } else if args.isEmpty || args[0].hasPrefix("-") {
+                await ChatCommand.run(args: args)
             } else {
                 let modelArg = args[0]
                 let chatArgs = ["--model", modelArg] + Array(args.dropFirst())

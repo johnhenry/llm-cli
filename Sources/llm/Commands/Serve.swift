@@ -4,10 +4,17 @@ import Network
 struct ServeCommand {
     static func run(args: [String]) async {
         let output = OutputHandler()
+        do {
+            try await run(args: args, output: output)
+        } catch {
+            output.fail(error)
+        }
+    }
 
+    private static func run(args: [String], output: OutputHandler) async throws {
         // Parse arguments
         var port: UInt16 = 8765
-        var modelSize: ModelSize = .medium
+        var modelSize = try ModelSize.standard()
 
         var i = 0
         while i < args.count {
@@ -15,15 +22,9 @@ struct ServeCommand {
 
             switch arg {
             case "--port", "-p":
-                i += 1
-                if i < args.count, let portValue = UInt16(args[i]) {
-                    port = portValue
-                }
+                port = try parsePort(optionValue(args, &i), from: arg)
             case "--model", "-m":
-                i += 1
-                if i < args.count {
-                    modelSize = ModelSize(rawValue: args[i]) ?? .medium
-                }
+                modelSize = try ModelSize(optionValue(args, &i), from: arg)
             default:
                 break
             }
@@ -36,14 +37,17 @@ struct ServeCommand {
         output.printMessage("   Endpoint: http://127.0.0.1:\(port)")
         output.printMessage("\nPress Ctrl+C to stop\n")
 
-        do {
-            let size = modelSize
-            // Fail now, not on the first request, if the model is unavailable
-            _ = try LLM(size: size)
-            try await startServer(port: port, output: output) { try LLM(size: size) }
-        } catch {
-            output.fail(error)
+        let size = modelSize
+        // Fail now, not on the first request, if the model is unavailable
+        _ = try LLM(size: size)
+        try await startServer(port: port, output: output) { try LLM(size: size) }
+    }
+
+    static func parsePort(_ value: String, from option: String) throws -> UInt16 {
+        guard let port = UInt16(value), port > 0 else {
+            throw OptionError.invalidValue(option: option, value: value, expected: "a port from 1 to 65535")
         }
+        return port
     }
 
     /// Runs until the listener fails. Each request gets its own model from

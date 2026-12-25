@@ -3,14 +3,16 @@ import Foundation
 struct ChatCommand {
     static func run(args: [String]) async {
         let output = OutputHandler()
-
-        // Parse arguments
-        var modelSize: ModelSize = .medium
-
-        // Check for default model from environment
-        if let envModel = ProcessInfo.processInfo.environment["LLM_MODEL"] {
-            modelSize = ModelSize(rawValue: envModel) ?? .medium
+        do {
+            try await run(args: args, output: output)
+        } catch {
+            output.fail(error)
         }
+    }
+
+    private static func run(args: [String], output: OutputHandler) async throws {
+        // Parse arguments
+        var modelSize = try ModelSize.standard()
 
         var i = 0
         while i < args.count {
@@ -18,10 +20,7 @@ struct ChatCommand {
 
             switch arg {
             case "--model", "-m":
-                i += 1
-                if i < args.count {
-                    modelSize = ModelSize(rawValue: args[i]) ?? .medium
-                }
+                modelSize = try ModelSize(optionValue(args, &i), from: arg)
             case "--clear":
                 await HistoryStore.shared.clear()
                 output.printMessage("💬 Conversation history cleared")
@@ -34,17 +33,13 @@ struct ChatCommand {
 
         output.printMessage("💬 Chat mode started. Type 'exit' or 'quit' to end, 'clear' to reset history.\n")
 
-        do {
-            let size = modelSize
-            try await converse(
-                history: .shared,
-                output: output,
-                makeModel: { try LLM(size: size) },
-                readInput: { readLine() }
-            )
-        } catch {
-            output.fail(error)
-        }
+        let size = modelSize
+        try await converse(
+            history: .shared,
+            output: output,
+            makeModel: { try LLM(size: size) },
+            readInput: { readLine() }
+        )
     }
 
     /// Runs the chat loop until the user exits or input ends.
