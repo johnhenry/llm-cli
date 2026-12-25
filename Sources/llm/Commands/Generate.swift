@@ -67,15 +67,14 @@ struct GenerateCommand {
             }
         }
 
-        // Check for stdin input if no prompt provided
-        if prompt.isEmpty {
-            // isatty returns 0 if stdin is piped (not a terminal)
-            if isatty(FileHandle.standardInput.fileDescriptor) == 0 {
-                if let stdinData = try? FileHandle.standardInput.readToEnd(),
-                   let stdinText = String(data: stdinData, encoding: .utf8) {
-                    prompt = stdinText.trimmingCharacters(in: .whitespacesAndNewlines)
-                }
-            }
+        // Piped text is the prompt, or follows the prompt if there is one:
+        // cat article.txt | llm generate "Summarize this:"
+        // isatty returns 0 if stdin is piped (not a terminal)
+        if options.file == nil, isatty(FileHandle.standardInput.fileDescriptor) == 0,
+           let stdinData = try? FileHandle.standardInput.readToEnd() {
+            let stdinText = String(decoding: stdinData, as: UTF8.self)
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            prompt = [prompt, stdinText].filter { !$0.isEmpty }.joined(separator: "\n")
         }
 
         // Handle multiline input with triple quotes

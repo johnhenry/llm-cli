@@ -194,6 +194,8 @@ cat README.md | llm generate --template summarize
 # Chain with other tools
 curl https://example.com/article.txt | llm generate "Summarize this:"
 
+# (piped text is added after the prompt; llm reads it until the pipe closes)
+
 # Works with JSON output
 echo "Hello world" | llm generate --json
 ```
